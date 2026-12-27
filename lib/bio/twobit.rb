@@ -2,7 +2,7 @@
 
 require "pathname"
 require_relative "twobit/version"
-require_relative "twobit/twobit"
+require "bio/twobit/twobit"
 require_relative "twobit/cache_path"
 require_relative "twobit/downloader"
 require_relative "twobit/metadata"
