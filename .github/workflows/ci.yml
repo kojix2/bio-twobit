@@ -1,4 +1,3 @@
-
 name: test
 on: [push, pull_request, workflow_dispatch]
 jobs:
@@ -8,8 +7,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:   [ 'ubuntu', 'macos' ]
-        ruby: [ '3.2', '3.3', '3.4' ]
+        os:   [ 'ubuntu', 'macos', 'windows' ]
+        ruby: [ '3.2', '3.3', '3.4', '4.0' ]
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
@@ -18,3 +17,14 @@ jobs:
           bundler-cache: true
       - run: bundle exec rake compile
       - run: bundle exec rake test
+      - name: Install and verify the packaged gem on Windows
+        if: runner.os == 'Windows'
+        run: |
+          $env:GEM_HOME = Join-Path $env:RUNNER_TEMP 'installed gems'
+          $env:GEM_PATH = $env:GEM_HOME
+          $gemFile = Join-Path $env:RUNNER_TEMP 'bio-twobit.gem'
+          gem build bio-twobit.gemspec --output "$gemFile"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gem install --local --no-document "$gemFile"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ruby -rbio/twobit -e 'Bio::TwoBit.open(ARGV.fetch(0)) { |file| abort unless file.chroms == { "chr1" => 150, "chr2" => 100 } }' test/fixtures/foo.2bit

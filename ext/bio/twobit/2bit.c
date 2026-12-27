@@ -1,7 +1,15 @@
+#ifndef _WIN32
+#define _FILE_OFFSET_BITS 64
+#endif
+
 #include <sys/types.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -39,9 +47,12 @@ int twobitSeek(TwoBit *tb, uint64_t offset) {
     if(tb->data) {
         tb->offset = offset;
         return 0;
-    } else {
-        return fseek(tb->fp, (long) offset, SEEK_SET);
     }
+#ifdef _WIN32
+    return _fseeki64(tb->fp, (int64_t) offset, SEEK_SET);
+#else
+    return fseeko(tb->fp, (off_t) offset, SEEK_SET);
+#endif
 }
 
 /*
@@ -51,7 +62,11 @@ int twobitSeek(TwoBit *tb, uint64_t offset) {
 */
 uint64_t twobitTell(TwoBit *tb) {
     if(tb->data) return tb->offset;
-    return (uint64_t) ftell(tb->fp);
+#ifdef _WIN32
+    return (uint64_t) _ftelli64(tb->fp);
+#else
+    return (uint64_t) ftello(tb->fp);
+#endif
 }
 
 /*
@@ -702,7 +717,9 @@ void twobitHdrDestroy(TwoBit *tb) {
 void twobitClose(TwoBit *tb) {
     if(tb) {
         if(tb->fp) fclose(tb->fp);
+#ifndef _WIN32
         if(tb->data) munmap(tb->data, tb->sz);
+#endif
         twobitChromListDestroy(tb);
         twobitIndexDestroy(tb);
         //N.B., this needs to be called last
@@ -712,28 +729,32 @@ void twobitClose(TwoBit *tb) {
 }
 
 TwoBit* twobitOpen(char *fname, int storeMasked) {
-    int fd;
-    struct stat fs;
     TwoBit *tb = calloc(1, sizeof(TwoBit));
     if(!tb) return NULL;
 
     tb->fp = fopen(fname, "rb");
     if(!tb->fp) goto error;
 
-    //Try to memory map the whole thing, since these aren't terribly large
-    //Since we might be multithreading this in python, use shared memory
-    fd = fileno(tb->fp);
-    if(fstat(fd, &fs) == 0) {
-        tb->sz = (uint64_t) fs.st_size;
-        void *map = mmap(NULL, fs.st_size, PROT_READ, MAP_SHARED, fd, 0);
+#ifdef _WIN32
+    struct _stat64 fs;
+    if(_fstat64(_fileno(tb->fp), &fs) != 0) goto error;
+    tb->sz = (uint64_t) fs.st_size;
+#else
+    int fd = fileno(tb->fp);
+    struct stat fs;
+    if(fstat(fd, &fs) != 0) goto error;
+    tb->sz = (uint64_t) fs.st_size;
+
+    // Use buffered file I/O if the file cannot be mapped.
+    if(tb->sz > 0 && tb->sz <= SIZE_MAX) {
+        void *map = mmap(NULL, (size_t) tb->sz, PROT_READ, MAP_SHARED, fd, 0);
         if(map != MAP_FAILED) {
             tb->data = map;
             /* madvise is an optional optimization; ignore failures */
-            madvise(tb->data, fs.st_size, MADV_RANDOM);
-        } else {
-            tb->data = NULL; /* mmap failed */
+            madvise(tb->data, (size_t) tb->sz, MADV_RANDOM);
         }
     }
+#endif
 
     //Attempt to read in the fixed header
     twobitHdrRead(tb);

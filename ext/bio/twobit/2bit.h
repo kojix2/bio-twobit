@@ -67,7 +67,7 @@ typedef struct {
 /*!
  * @brief This is the main structure for holding a 2bit file
  *
- * Note that currently the 2bit file is mmap()ed prior to reading and that this isn't optional.
+ * Files are memory mapped where supported, with buffered file I/O as a fallback.
  */
 typedef struct {
     FILE *fp;    /**<The file pointer for the opened file */
@@ -85,7 +85,7 @@ typedef struct {
  * @param fname The name of the 2bit file.
  * @param storeMasked Whether soft-masking information should be stored. If this is 1 then soft-masking information will be stored and the `twobitSequence()` function will return lower case letters in soft-masked regions. Note that this has a considerable performance and memory impact.
  * @return A pointer to a TwoBit object.
- * @note The file is memory mapped.
+ * @note The file may be memory mapped.
  */
 TwoBit* twobitOpen(char *fname, int storeMasked);
 
