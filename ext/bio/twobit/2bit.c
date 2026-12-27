@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -17,9 +18,10 @@ uint64_t twobitTell(TwoBit *tb);
     value is either 0 or less than nmemb
 */
 size_t twobitRead(void *data, size_t sz, size_t nmemb, TwoBit *tb) {
+    if(sz == 0 || nmemb > SIZE_MAX / sz) return 0;
     if(tb->data) {
-        // tb->data is a void*, so perform byte-wise pointer arithmetic via a char* cast
-        if(memcpy(data, (const char*)tb->data + tb->offset, nmemb * sz) == NULL) return 0;
+        if(tb->offset > tb->sz || nmemb * sz > tb->sz - tb->offset) return 0;
+        memcpy(data, (const char*)tb->data + tb->offset, nmemb * sz);
         tb->offset += nmemb * sz;
         return nmemb;
     } else {
@@ -457,6 +459,7 @@ void twobitIndexRead(TwoBit *tb, int storeMasked) {
     if(!idx->nBlockStart) goto error;
     if(!idx->nBlockSizes) goto error;
     idx->maskBlockCount = calloc(tb->hdr->nChroms, sizeof(uint32_t));
+
     if(!idx->maskBlockCount) goto error;
     if(storeMasked) {
         idx->maskBlockStart = calloc(tb->hdr->nChroms, sizeof(uint32_t*));
@@ -589,13 +592,17 @@ void twobitChromListRead(TwoBit *tb) {
     uint8_t byte;
     char *str = NULL;
     TwoBitCL *cl = calloc(1, sizeof(TwoBitCL));
+    uint8_t useLong = tb->hdr->version == 1;
+    size_t offsetSz = (useLong) ? sizeof(uint64_t) : sizeof(uint32_t);
+    void *offset = calloc(1, offsetSz);
 
     //Allocate cl and do error checking
     if(!cl) goto error;
     cl->chrom = calloc(tb->hdr->nChroms, sizeof(char*));
-    cl->offset = malloc(sizeof(uint32_t) * tb->hdr->nChroms);
+    cl->offset = calloc(tb->hdr->nChroms, sizeof(uint64_t));
     if(!cl->chrom) goto error;
     if(!cl->offset) goto error;
+    if(!offset) goto error;
 
     for(i=0; i<tb->hdr->nChroms; i++) {
         //Get the string size (not null terminated!)
@@ -609,8 +616,14 @@ void twobitChromListRead(TwoBit *tb) {
         str = NULL;
 
         //Read in the size
-        if(twobitRead(cl->offset + i, sizeof(uint32_t), 1, tb) != 1) goto error;
+        if(twobitRead(offset, offsetSz, 1, tb) != 1) goto error;
+        if(useLong) {
+            cl->offset[i] = *((uint64_t*) offset);
+        } else {
+            cl->offset[i] = *((uint32_t*) offset);
+        }
     }
+    free(offset);
 
     tb->cl = cl;
     return;
@@ -627,6 +640,7 @@ error:
         }
         free(cl);
     }
+    if(offset) free(offset);
 }
 
 void twobitChromListDestroy(TwoBit *tb) {
@@ -662,8 +676,8 @@ void twobitHdrRead(TwoBit *tb) {
 
     //Version
     hdr->version = data[1];
-    if(hdr->version != 0) {
-        fprintf(stderr, "[twobitHdrRead] The file version is %"PRIu32" while only version 0 is defined!\n", hdr->version);
+    if(hdr->version != 0 && hdr->version != 1) {
+        fprintf(stderr, "[twobitHdrRead] The file version is %"PRIu32" while only versions 0 and 1 are defined!\n", hdr->version);
         goto error;
     }
 

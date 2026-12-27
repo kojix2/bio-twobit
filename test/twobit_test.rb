@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "tempfile"
 
 class TwoBitTest < Test::Unit::TestCase
   def foo_path
@@ -124,6 +125,24 @@ class TwoBitTest < Test::Unit::TestCase
     assert_equal([[62, 70]], foo.soft_masked_blocks("chr1"))
     assert_equal([], foo.soft_masked_blocks("chr1", 0, 50))
     assert_raise { foo_closed.soft_masked_blocks("chr1") }
+  end
+
+  test "reads version 1 files with 64-bit sequence offsets" do
+    Tempfile.create(["version-1", ".2bit"]) do |file|
+      file.binmode
+      header = [0x1A412743, 1, 1, 0].pack("V4")
+      name = "chr1"
+      sequence_offset = header.bytesize + 1 + name.bytesize + 8
+      file.write(header)
+      file.write([name.bytesize].pack("C") + name + [sequence_offset].pack("Q<"))
+      file.write([4, 0, 0, 0, 0b10011100].pack("V4C"))
+      file.flush
+
+      Bio::TwoBit.open(file.path) do |twobit|
+        assert_equal({ name => 4 }, twobit.chroms)
+        assert_equal("ACGT", twobit.sequence(name))
+      end
+    end
   end
 
   test "hg19" do

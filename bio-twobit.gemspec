@@ -15,7 +15,7 @@ Gem::Specification.new do |spec|
   spec.license       = "MIT"
   spec.required_ruby_version = ">= 2.6.0"
 
-  spec.files         = Dir["LICENSE.txt", "README.md", "lib/**/*.rb", "ext/**/*"]
+  spec.files         = Dir["LICENSE.txt", "README.md", "CHANGELOG.md", "lib/**/*.rb", "ext/**/*.{c,h,rb}", "ext/bio/twobit/LICENSE"]
   # /lib/bio/twobit/references/template.erb should be excluded.
   spec.require_paths = ["lib"]
   spec.extensions    = ["ext/bio/twobit/extconf.rb"]
